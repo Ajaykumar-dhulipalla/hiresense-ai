@@ -1,8 +1,13 @@
 package com.hiresense.controller;
 
+import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
+import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
+import com.google.api.client.http.javanet.NetHttpTransport;
+import com.google.api.client.json.gson.GsonFactory;
 import com.hiresense.dto.AuthResponse;
 import com.hiresense.dto.LoginRequest;
 import com.hiresense.dto.RegisterRequest;
+import com.hiresense.entity.Role;
 import com.hiresense.entity.User;
 import com.hiresense.repository.UserRepository;
 import com.hiresense.security.CustomUserDetailsService;
@@ -24,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -42,6 +48,9 @@ public class AuthController {
 
     @Value("${app.frontend.url:http://localhost:5173}")
     private String frontendUrl;
+
+    @Value("${app.google.client-id:}")
+    private String googleClientId;
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
@@ -97,6 +106,82 @@ public class AuthController {
                 .email(user.getEmail())
                 .role(user.getRole())
                 .build());
+    }
+
+    @PostMapping("/google")
+    public ResponseEntity<?> googleAuth(@RequestBody Map<String, String> body) {
+        String idTokenString = body.get("credential");
+        String requestedRole = body.get("role");
+
+        if (idTokenString == null || idTokenString.isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Google credential token is missing."));
+        }
+        if (googleClientId == null || googleClientId.isBlank()) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("message", "Google Sign-In is not configured on the server yet."));
+        }
+
+        try {
+            GoogleIdTokenVerifier verifier = new GoogleIdTokenVerifier.Builder(
+                    new NetHttpTransport(),
+                    GsonFactory.getDefaultInstance()
+            )
+                    .setAudience(Collections.singletonList(googleClientId.trim()))
+                    .build();
+
+            GoogleIdToken idToken = verifier.verify(idTokenString);
+            if (idToken == null) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("message", "Invalid or expired Google token."));
+            }
+
+            GoogleIdToken.Payload payload = idToken.getPayload();
+            String email = payload.getEmail().trim().toLowerCase();
+            String name = (String) payload.get("name");
+            if (name == null || name.isBlank()) {
+                name = email.split("@")[0];
+            }
+
+            Optional<User> existingUser = userRepository.findByEmailIgnoreCase(email);
+            User user;
+            if (existingUser.isPresent()) {
+                user = existingUser.get();
+            } else {
+                Role role = Role.CANDIDATE;
+                if (requestedRole != null && !requestedRole.isBlank()) {
+                    try {
+                        role = Role.valueOf(requestedRole.trim().toUpperCase());
+                    } catch (IllegalArgumentException ignored) {
+                        role = Role.CANDIDATE;
+                    }
+                }
+
+                user = new User();
+                user.setFullName(name.trim());
+                user.setEmail(email);
+                // Generate a random password since Google handles authentication
+                user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
+                user.setRole(role);
+                user = userRepository.save(user);
+            }
+
+            UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
+            String jwtToken = jwtService.generateToken(userDetails);
+
+            return ResponseEntity.ok(AuthResponse.builder()
+                    .token(jwtToken)
+                    .userId(user.getId())
+                    .fullName(user.getFullName())
+                    .email(user.getEmail())
+                    .role(user.getRole())
+                    .build());
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Google authentication failed: " + e.getMessage()));
+        }
     }
 
     @PostMapping("/forgot-password")

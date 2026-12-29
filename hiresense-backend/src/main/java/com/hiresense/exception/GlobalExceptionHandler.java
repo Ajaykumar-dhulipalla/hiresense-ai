@@ -43,12 +43,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Object> handleRuntime(RuntimeException ex) {
+        ex.printStackTrace();
         return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, ex.getMessage());
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Object> handleGeneral(Exception ex) {
-        return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected server error occurred.");
+        ex.printStackTrace();
+        return buildResponse(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "Server error: " + ex.getClass().getSimpleName() + " - " + ex.getMessage()
+        );
     }
 
     private ResponseEntity<Object> buildResponse(HttpStatus status, String message) {
