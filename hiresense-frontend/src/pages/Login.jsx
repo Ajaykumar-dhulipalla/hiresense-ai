@@ -240,11 +240,12 @@ function Login() {
             <GoogleLogin
               onSuccess={handleGoogleSuccess}
               onError={() => setError('Google sign-in was cancelled or failed.')}
+              type="standard"
               theme={theme === 'dark' ? 'filled_black' : 'outline'}
               shape="pill"
               size="large"
               width="320"
-              text="continue_with"
+              text="signin_with"
             />
           </div>
 
