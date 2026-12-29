@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { GoogleLogin } from '@react-oauth/google';
 import api from '../api/axios';
 import './Auth.css';
 
@@ -30,10 +31,10 @@ function Register() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
 
-useEffect(() => {
-  document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem('theme', theme);
-}, [theme]);
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('theme', theme);
+  }, [theme]);
 
   const pwChecks = getPasswordChecks(password);
   const isPasswordStrong = Object.values(pwChecks).every(Boolean);
@@ -110,6 +111,34 @@ useEffect(() => {
     }
   };
 
+  const handleGoogleSuccess = async (credentialResponse) => {
+    setError('');
+    setLoading(true);
+    try {
+      const response = await api.post('/auth/google', {
+        credential: credentialResponse.credential,
+        role,
+      });
+
+      localStorage.setItem('token', response.data.token);
+      localStorage.setItem(
+        'user',
+        JSON.stringify({
+          fullName: response.data.fullName,
+          email: response.data.email,
+          role: response.data.role,
+        })
+      );
+      navigate('/dashboard');
+    } catch (err) {
+      setError(
+        err.response?.data?.message || 'Google sign-up failed. Please try again.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="auth-page">
       <aside className="auth-hero">
@@ -150,13 +179,13 @@ useEffect(() => {
 
       <main className="auth-form-panel">
         <button
-       type="button"
-       className="auth-theme-toggle"
-       onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-       title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
-     >
-       {theme === 'light' ? '🌙 Dark' : '☀️ Light'}
-     </button>
+          type="button"
+          className="auth-theme-toggle"
+          onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+          title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+        >
+          {theme === 'light' ? '🌙 Dark' : '☀️ Light'}
+        </button>
         <div className="auth-card">
           <h2>Create your account</h2>
           <p className="auth-subtitle">Start screening or optimizing resumes in seconds</p>
@@ -303,6 +332,23 @@ useEffect(() => {
               {loading ? 'Creating account...' : 'Create Account'}
             </button>
           </form>
+
+          <div style={{ display: 'flex', alignItems: 'center', margin: '18px 0', gap: '10px', opacity: 0.65 }}>
+            <hr style={{ flex: 1, border: 'none', borderTop: '1px solid currentColor' }} />
+            <span style={{ fontSize: '12px', fontWeight: 600 }}>OR</span>
+            <hr style={{ flex: 1, border: 'none', borderTop: '1px solid currentColor' }} />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={() => setError('Google sign-up was cancelled or failed.')}
+              theme={theme === 'dark' ? 'filled_black' : 'outline'}
+              size="large"
+              width="320"
+              text="signup_with"
+            />
+          </div>
 
           <p className="auth-switch">
             Already have an account? <Link to="/login">Sign in</Link>

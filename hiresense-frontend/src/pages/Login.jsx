@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { GoogleLogin } from '@react-oauth/google';
 import api from '../api/axios';
 import './Auth.css';
 
@@ -73,6 +74,33 @@ function Login() {
     } catch (err) {
       setError(
         err.response?.data?.message || 'Invalid email or password. Please try again.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleSuccess = async (credentialResponse) => {
+    setError('');
+    setLoading(true);
+    try {
+      const response = await api.post('/auth/google', {
+        credential: credentialResponse.credential,
+      });
+
+      localStorage.setItem('token', response.data.token);
+      localStorage.setItem(
+        'user',
+        JSON.stringify({
+          fullName: response.data.fullName,
+          email: response.data.email,
+          role: response.data.role,
+        })
+      );
+      navigate('/dashboard');
+    } catch (err) {
+      setError(
+        err.response?.data?.message || 'Google sign-in failed. Please try again.'
       );
     } finally {
       setLoading(false);
@@ -201,6 +229,23 @@ function Login() {
               {loading ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
+
+          <div style={{ display: 'flex', alignItems: 'center', margin: '18px 0', gap: '10px', opacity: 0.65 }}>
+            <hr style={{ flex: 1, border: 'none', borderTop: '1px solid currentColor' }} />
+            <span style={{ fontSize: '12px', fontWeight: 600 }}>OR</span>
+            <hr style={{ flex: 1, border: 'none', borderTop: '1px solid currentColor' }} />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={() => setError('Google sign-in was cancelled or failed.')}
+              theme={theme === 'dark' ? 'filled_black' : 'outline'}
+              size="large"
+              width="320"
+              text="continue_with"
+            />
+          </div>
 
           <p className="auth-switch">
             Don't have an account? <Link to="/register">Create one</Link>
