@@ -539,3 +539,30 @@
     margin-top: 0 !important;
   }
 }
+
+/* Clean wrapper for Google OAuth button */
+.google-auth-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.google-auth-wrapper > div {
+  border-radius: 10px !important;
+  overflow: hidden !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+}
+
+/* Make sure it fits cleanly on small mobile screens */
+@media (max-width: 480px) {
+  .google-auth-wrapper iframe {
+    max-width: 100% !important;
+  }
+}

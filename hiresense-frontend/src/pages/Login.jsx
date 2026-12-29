@@ -236,11 +236,12 @@ function Login() {
             <hr style={{ flex: 1, border: 'none', borderTop: '1px solid currentColor' }} />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
+          <div className="google-auth-wrapper">
             <GoogleLogin
               onSuccess={handleGoogleSuccess}
               onError={() => setError('Google sign-in was cancelled or failed.')}
               theme={theme === 'dark' ? 'filled_black' : 'outline'}
+              shape="pill"
               size="large"
               width="320"
               text="continue_with"
