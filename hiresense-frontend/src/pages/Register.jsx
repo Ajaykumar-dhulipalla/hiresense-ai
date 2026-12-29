@@ -106,6 +106,7 @@ function Register() {
       setError(
         err.response?.data?.message || 'Registration failed. Please check your details.'
       );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setLoading(false);
     }
@@ -134,6 +135,7 @@ function Register() {
       setError(
         err.response?.data?.message || 'Google sign-up failed. Please try again.'
       );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setLoading(false);
     }
@@ -189,8 +191,6 @@ function Register() {
         <div className="auth-card">
           <h2>Create your account</h2>
           <p className="auth-subtitle">Start screening or optimizing resumes in seconds</p>
-
-          {error && <div className="auth-error">{error}</div>}
 
           <form onSubmit={handleSubmit} noValidate>
             <div className="auth-field">
@@ -327,6 +327,8 @@ function Register() {
                 <option value="RECRUITER">Recruiter</option>
               </select>
             </div>
+
+            {error && <div className="auth-error">{error}</div>}
 
             <button type="submit" className="auth-submit-btn" disabled={loading}>
               {loading ? 'Creating account...' : 'Create Account'}
