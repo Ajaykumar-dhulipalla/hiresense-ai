@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
 import api from '../api/axios';
@@ -19,6 +19,8 @@ function getPasswordChecks(pw) {
 
 function Register() {
   const navigate = useNavigate();
+  const emailInputRef = useRef(null);
+
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -69,6 +71,12 @@ function Register() {
     }
 
     setFieldErrors(errs);
+
+    if (errs.email && emailInputRef.current) {
+      emailInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      emailInputRef.current.focus();
+    }
+
     return Object.keys(errs).length === 0;
   };
 
@@ -103,10 +111,19 @@ function Register() {
         navigate('/login');
       }
     } catch (err) {
-      setError(
-        err.response?.data?.message || 'Registration failed. Please check your details.'
-      );
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const msg =
+        err.response?.data?.message || 'Registration failed. Please check your details.';
+
+      // If the error is about the email, show it right under the Email field and scroll to it
+      if (msg.toLowerCase().includes('email')) {
+        setFieldErrors((p) => ({ ...p, email: msg }));
+        if (emailInputRef.current) {
+          emailInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          emailInputRef.current.focus();
+        }
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -135,7 +152,6 @@ function Register() {
       setError(
         err.response?.data?.message || 'Google sign-up failed. Please try again.'
       );
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setLoading(false);
     }
@@ -216,6 +232,7 @@ function Register() {
             <div className="auth-field">
               <label htmlFor="email">Email Address</label>
               <input
+                ref={emailInputRef}
                 id="email"
                 type="email"
                 placeholder="you@example.com"
