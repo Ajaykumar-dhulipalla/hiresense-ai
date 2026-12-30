@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Map;
@@ -46,11 +47,17 @@ public class AuthController {
     private final CustomUserDetailsService userDetailsService;
     private final EmailService emailService;
 
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     @Value("${app.frontend.url:http://localhost:5173}")
     private String frontendUrl;
 
     @Value("${app.google.client-id:}")
     private String googleClientId;
+
+    private String generateOtp() {
+        return String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+    }
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
@@ -65,24 +72,130 @@ public class AuthController {
                     ));
         }
 
+        String otp = generateOtp();
+
         User user = new User();
         user.setFullName(request.getFullName().trim());
         user.setEmail(normalizedEmail);
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setRole(request.getRole());
+        user.setEmailVerified(false);
+        user.setVerificationCode(otp);
+        user.setVerificationCodeExpiry(LocalDateTime.now().plusMinutes(10));
 
         User savedUser = userRepository.save(user);
 
-        UserDetails userDetails = userDetailsService.loadUserByUsername(savedUser.getEmail());
+        try {
+            emailService.sendVerificationOtpEmail(savedUser.getEmail(), otp);
+        } catch (Exception e) {
+            System.out.println("Failed to send verification OTP email: " + e.getMessage());
+            System.out.println("Fallback Verification OTP for " + savedUser.getEmail() + ": " + otp);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of(
+                            "message", "Could not send verification email. Please check the email address and try again."
+                    ));
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Verification code sent to your email. Please enter the 6-digit code to activate your account.",
+                "requiresVerification", true,
+                "email", savedUser.getEmail()
+        ));
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<?> verifyEmail(@RequestBody Map<String, String> body) {
+        String email = body.get("email") == null ? "" : body.get("email").trim().toLowerCase();
+        String otp = body.get("otp") == null ? "" : body.get("otp").trim();
+
+        if (email.isBlank() || otp.isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Email and verification code are required."));
+        }
+
+        Optional<User> optionalUser = userRepository.findByEmailIgnoreCase(email);
+        if (optionalUser.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("message", "Account not found."));
+        }
+
+        User user = optionalUser.get();
+
+        if (user.isEmailVerified()) {
+            UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
+            String jwtToken = jwtService.generateToken(userDetails);
+            return ResponseEntity.ok(AuthResponse.builder()
+                    .token(jwtToken)
+                    .userId(user.getId())
+                    .fullName(user.getFullName())
+                    .email(user.getEmail())
+                    .role(user.getRole())
+                    .build());
+        }
+
+        if (user.getVerificationCode() == null || !user.getVerificationCode().equals(otp)) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("message", "Invalid verification code. Please try again."));
+        }
+
+        if (user.getVerificationCodeExpiry() == null || user.getVerificationCodeExpiry().isBefore(LocalDateTime.now())) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("message", "Verification code has expired. Please request a new one."));
+        }
+
+        user.setEmailVerified(true);
+        user.setVerificationCode(null);
+        user.setVerificationCodeExpiry(null);
+        userRepository.save(user);
+
+        UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
         String jwtToken = jwtService.generateToken(userDetails);
 
         return ResponseEntity.ok(AuthResponse.builder()
                 .token(jwtToken)
-                .userId(savedUser.getId())
-                .fullName(savedUser.getFullName())
-                .email(savedUser.getEmail())
-                .role(savedUser.getRole())
+                .userId(user.getId())
+                .fullName(user.getFullName())
+                .email(user.getEmail())
+                .role(user.getRole())
                 .build());
+    }
+
+    @PostMapping("/resend-otp")
+    public ResponseEntity<?> resendOtp(@RequestBody Map<String, String> body) {
+        String email = body.get("email") == null ? "" : body.get("email").trim().toLowerCase();
+
+        if (email.isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Email address is required."));
+        }
+
+        Optional<User> optionalUser = userRepository.findByEmailIgnoreCase(email);
+        if (optionalUser.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("message", "Account not found."));
+        }
+
+        User user = optionalUser.get();
+        if (user.isEmailVerified()) {
+            return ResponseEntity.ok(Map.of("message", "Email is already verified. You can sign in."));
+        }
+
+        String otp = generateOtp();
+        user.setVerificationCode(otp);
+        user.setVerificationCodeExpiry(LocalDateTime.now().plusMinutes(10));
+        userRepository.save(user);
+
+        try {
+            emailService.sendVerificationOtpEmail(user.getEmail(), otp);
+        } catch (Exception e) {
+            System.out.println("Failed to resend verification OTP email: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("message", "Could not resend verification code. Please try again."));
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "message", "A new 6-digit verification code has been sent to your email."
+        ));
     }
 
     @PostMapping("/login")
@@ -95,6 +208,13 @@ public class AuthController {
 
         User user = userRepository.findByEmailIgnoreCase(normalizedEmail)
                 .orElseThrow(() -> new RuntimeException("Invalid email or password."));
+
+        if (!user.isEmailVerified()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of(
+                            "message", "Please verify your email address before signing in."
+                    ));
+        }
 
         UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
         String jwtToken = jwtService.generateToken(userDetails);
@@ -147,6 +267,12 @@ public class AuthController {
             User user;
             if (existingUser.isPresent()) {
                 user = existingUser.get();
+                if (!user.isEmailVerified()) {
+                    user.setEmailVerified(true);
+                    user.setVerificationCode(null);
+                    user.setVerificationCodeExpiry(null);
+                    user = userRepository.save(user);
+                }
             } else {
                 Role role = Role.CANDIDATE;
                 if (requestedRole != null && !requestedRole.isBlank()) {
@@ -163,6 +289,7 @@ public class AuthController {
                 // Generate a random password since Google handles authentication
                 user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
                 user.setRole(role);
+                user.setEmailVerified(true);
                 user = userRepository.save(user);
             }
 

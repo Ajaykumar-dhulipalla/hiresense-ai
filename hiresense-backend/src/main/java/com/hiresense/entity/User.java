@@ -29,6 +29,15 @@ public class User {
     @Column(nullable = false)
     private Role role;
 
+    // Email verification fields
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean emailVerified = false;
+
+    private String verificationCode;
+
+    private LocalDateTime verificationCodeExpiry;
+
     // Password reset fields
     private String resetToken;
 
