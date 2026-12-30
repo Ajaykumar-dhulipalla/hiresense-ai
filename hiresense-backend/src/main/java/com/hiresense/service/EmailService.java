@@ -23,17 +23,20 @@ public class EmailService {
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    private void sendEmail(String toEmail, String subject, String htmlContent) {
+    private void sendEmail(String toEmail, String subject, String htmlContent, String textContent) {
         if (brevoApiKey == null || brevoApiKey.isBlank()) {
             throw new RuntimeException("BREVO_API_KEY is not configured on the server.");
         }
 
         try {
+            String cleanFrom = fromEmail.trim();
             Map<String, Object> payload = Map.of(
-                    "sender", Map.of("name", "HireSense AI", "email", fromEmail.trim()),
+                    "sender", Map.of("name", "HireSense AI", "email", cleanFrom),
+                    "replyTo", Map.of("name", "HireSense AI Support", "email", cleanFrom),
                     "to", List.of(Map.of("email", toEmail.trim())),
                     "subject", subject,
-                    "htmlContent", htmlContent
+                    "htmlContent", htmlContent,
+                    "textContent", textContent
             );
 
             String jsonBody = objectMapper.writeValueAsString(payload);
@@ -57,6 +60,10 @@ public class EmailService {
     }
 
     public void sendPasswordResetEmail(String toEmail, String resetLink) {
+        String textContent = "We received a request to reset the password for your HireSense AI account.\n\n"
+                + "Reset link (valid for 15 minutes):\n" + resetLink + "\n\n"
+                + "If you didn't request a password reset, you can safely ignore this email.";
+
         String htmlContent = """
             <!DOCTYPE html>
             <html>
@@ -111,10 +118,14 @@ public class EmailService {
             </html>
             """.formatted(resetLink, resetLink, resetLink);
 
-        sendEmail(toEmail, "HireSense AI - Password Reset Request", htmlContent);
+        sendEmail(toEmail, "Reset your HireSense AI password", htmlContent, textContent);
     }
 
     public void sendVerificationOtpEmail(String toEmail, String otp) {
+        String textContent = "Thank you for registering with HireSense AI.\n\n"
+                + "Your 6-digit verification code is: " + otp + "\n\n"
+                + "This code is valid for 10 minutes. If you didn't create an account, you can safely ignore this email.";
+
         String htmlContent = """
             <!DOCTYPE html>
             <html>
@@ -162,6 +173,6 @@ public class EmailService {
             </html>
             """.formatted(otp);
 
-        sendEmail(toEmail, "HireSense AI - Verify Your Email Address", htmlContent);
+        sendEmail(toEmail, "Your HireSense AI verification code", htmlContent, textContent);
     }
 }
