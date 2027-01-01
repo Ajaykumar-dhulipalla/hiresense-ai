@@ -195,6 +195,11 @@ function Register() {
     setError('');
     setLoading(true);
     try {
+      if (!credentialResponse?.credential) {
+        setError('Google did not return a credential token. Please try again.');
+        return;
+      }
+
       const response = await api.post('/auth/google', {
         credential: credentialResponse.credential,
         role,
@@ -211,9 +216,16 @@ function Register() {
       );
       navigate('/dashboard');
     } catch (err) {
-      setError(
-        err.response?.data?.message || 'Google sign-up failed. Please try again.'
-      );
+      console.error('Google Sign-Up Error:', err);
+      const serverMsg = err.response?.data?.message;
+      const status = err.response?.status;
+      if (serverMsg) {
+        setError(serverMsg);
+      } else if (status) {
+        setError(`Google sign-up failed (HTTP ${status}). Please check Render logs.`);
+      } else {
+        setError(`Network/CORS error: ${err.message || 'Could not reach server.'}`);
+      }
     } finally {
       setLoading(false);
     }
